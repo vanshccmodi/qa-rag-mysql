@@ -33,16 +33,45 @@ def ask(question: str):
     top_chunks = retrieve_top_chunks(question)
 
     if not top_chunks:
-        return {"answer": "I don't know based on the provided context"}
+        return {
+            "question": question, 
+            "answer": "I don't know based on the provided context", 
+            "evidence": [], 
+            "confidence": 0.0
+        }
+
+    # Confidence Score Logic
+    best_score = float(top_chunks[0][0])
+    CONFIDENCE_THRESHOLD = 0.35  # Adjust based on testing
+
+    if best_score < CONFIDENCE_THRESHOLD:
+         return {
+            "question": question, 
+            "answer": "I don't know based on the provided context", 
+            "evidence": [], 
+            "confidence": best_score
+        }
 
     context_str = build_context_string(top_chunks)
     answer = call_llm(context_str, question)
 
+    # Filtering Logic: If LLM says "I don't know", remove evidence
+    evidence_list = []
+    if "I don't know" not in answer:
+        evidence_list = [
+            {"document": d, "chunk_id": cid, "text": t, "score": float(s)}
+            for s, d, cid, t in top_chunks
+        ]
+
     return {
         "question": question,
         "answer": answer,
-        "evidence": [
-            {"document": d, "chunk_id": cid, "text": t}
-            for _, d, cid, t in top_chunks
-        ]
+        "evidence": evidence_list,
+        "confidence": best_score
     }
+
+@app.post("/reset")
+def reset_db():
+    cursor.execute("TRUNCATE TABLE chunks")
+    conn.commit()
+    return {"status": "Database cleared"}
