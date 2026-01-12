@@ -1,0 +1,9 @@
+fastapi
+uvicorn
+mysql-connector-python
+sentence-transformers
+numpy
+requests
+streamlit
+python-multipart
+huggingface-hub
