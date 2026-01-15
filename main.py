@@ -1,5 +1,5 @@
-from fastapi import FastAPI, UploadFile, File
-import json
+from fastapi import FastAPI, UploadFile, File, HTTPException
+import numpy as np
 
 from db import conn, cursor
 from embeddings import semantic_chunking, embedding_model
@@ -7,6 +7,9 @@ from retrieval import retrieve_top_chunks
 from llm import build_context_string, call_llm
 
 app = FastAPI(title="RAG QA System")
+
+MAX_FILE_SIZE = 2 * 1024 * 1024  # 2 MB
+
 
 # -------------------------------------------------
 # Health Check
@@ -17,46 +20,69 @@ def health():
 
 
 # -------------------------------------------------
-# Ingest Document (with deduplication)
+# Ingest Document (Safe + Deduplicated)
 # -------------------------------------------------
 @app.post("/ingest")
 async def ingest(file: UploadFile = File(...)):
-    text = (await file.read()).decode("utf-8")
 
-    # Step 1: Remove existing chunks of same document
-    cursor.execute(
-        "DELETE FROM chunks WHERE document = %s",
-        (file.filename,)
-    )
-    conn.commit()
+    # -------- File validation --------
+    if not file.filename.endswith(".txt"):
+        raise HTTPException(status_code=400, detail="Only .txt files are supported")
 
-    # Step 2: Semantic chunking
-    chunks = semantic_chunking(text)
+    contents = await file.read()
 
-    # Step 3: Generate embeddings
-    embeddings = embedding_model.encode(chunks)
+    if len(contents) > MAX_FILE_SIZE:
+        raise HTTPException(status_code=400, detail="File size exceeds 2MB limit")
 
-    # Step 4: Insert chunks (UNIQUE constraint protects duplicates)
-    for i, (chunk, emb) in enumerate(zip(chunks, embeddings)):
+    try:
+        text = contents.decode("utf-8")
+    except UnicodeDecodeError:
+        raise HTTPException(status_code=400, detail="Invalid UTF-8 text file")
+
+    # -------- Transaction start --------
+    try:
+        conn.begin()
+
+        # Remove old document chunks
         cursor.execute(
-            """
-            INSERT INTO chunks (document, chunk_id, text, embedding)
-            VALUES (%s, %s, %s, %s)
-            """,
-            (
-                file.filename,
-                i,
-                chunk,
-                json.dumps(emb.tolist())
-            )
+            "DELETE FROM chunks WHERE document = %s",
+            (file.filename,)
         )
 
-    conn.commit()
+        # Semantic chunking
+        chunks = semantic_chunking(text)
+
+        if not chunks:
+            raise HTTPException(status_code=400, detail="No valid text chunks found")
+
+        # Embedding generation
+        embeddings = embedding_model.encode(chunks)
+
+        # Insert chunks
+        for i, (chunk, emb) in enumerate(zip(chunks, embeddings)):
+            cursor.execute(
+                """
+                INSERT INTO chunks (document, chunk_id, text, embedding)
+                VALUES (%s, %s, %s, %s)
+                """,
+                (
+                    file.filename,
+                    i,
+                    chunk,
+                    np.asarray(emb, dtype=np.float32).tobytes()
+                )
+            )
+
+        conn.commit()
+
+    except Exception as e:
+        conn.rollback()
+        raise HTTPException(status_code=500, detail=f"Ingestion failed: {str(e)}")
 
     return {
         "document": file.filename,
         "chunks_ingested": len(chunks),
-        "status": "Document ingested successfully"
+        "status": "Ingestion successful"
     }
 
 
@@ -65,6 +91,7 @@ async def ingest(file: UploadFile = File(...)):
 # -------------------------------------------------
 @app.post("/ask")
 def ask(question: str):
+
     top_chunks = retrieve_top_chunks(question)
 
     if not top_chunks:
@@ -75,7 +102,6 @@ def ask(question: str):
             "confidence": 0.0
         }
 
-    # Confidence logic
     best_score = float(top_chunks[0][0])
     CONFIDENCE_THRESHOLD = 0.35
 
@@ -87,11 +113,9 @@ def ask(question: str):
             "confidence": best_score
         }
 
-    # Build LLM context
     context_str = build_context_string(top_chunks)
     answer = call_llm(context_str, question)
 
-    # Evidence only if answer is meaningful
     evidence = []
     if "I don't know" not in answer:
         evidence = [
@@ -113,7 +137,7 @@ def ask(question: str):
 
 
 # -------------------------------------------------
-# Reset Database
+# Reset Database (DEV ONLY)
 # -------------------------------------------------
 @app.post("/reset")
 def reset_db():
