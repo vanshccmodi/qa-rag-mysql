@@ -1,5 +1,6 @@
 from fastapi import FastAPI, UploadFile, File
 import json
+import hashlib
 
 from db import conn, cursor
 from embeddings import semantic_chunking, embedding_model
@@ -8,25 +9,78 @@ from llm import build_context_string, call_llm
 
 app = FastAPI(title="RAG QA System")
 
+
+# -------------------------
+# Utility Functions
+# -------------------------
+
+def compute_content_hash(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def get_existing_chunk_count(content_hash: str) -> int:
+    cursor.execute(
+        "SELECT COUNT(*) FROM chunks WHERE content_hash = %s",
+        (content_hash,)
+    )
+    return cursor.fetchone()[0]
+
+
+# -------------------------
+# Health Check
+# -------------------------
+
 @app.get("/health")
 def health():
     return {"status": "ok"}
+
+
+# -------------------------
+# Ingest Endpoint
+# -------------------------
 
 @app.post("/ingest")
 async def ingest(file: UploadFile = File(...)):
     text = (await file.read()).decode("utf-8")
 
+    # 🔐 Hash content
+    content_hash = compute_content_hash(text)
+
+    # 🔁 If already exists, reuse stored data
+    existing_count = get_existing_chunk_count(content_hash)
+    if existing_count > 0:
+        return {
+            "status": "reused",
+            "document": file.filename,
+            "chunks_used": existing_count,
+            "message": "Document content already exists, reused stored chunks"
+        }
+
+    # 🧩 New document → process normally
     chunks = semantic_chunking(text)
     embeddings = embedding_model.encode(chunks)
 
     for i, (chunk, emb) in enumerate(zip(chunks, embeddings)):
         cursor.execute(
-            "INSERT INTO chunks (document, chunk_id, text, embedding) VALUES (%s, %s, %s, %s)",
-            (file.filename, i, chunk, json.dumps(emb.tolist()))
+            """
+            INSERT INTO chunks (document, chunk_id, text, embedding, content_hash)
+            VALUES (%s, %s, %s, %s, %s)
+            """,
+            (file.filename, i, chunk, json.dumps(emb.tolist()), content_hash)
         )
 
     conn.commit()
-    return {"chunks_ingested": len(chunks)}
+
+    return {
+        "status": "stored",
+        "document": file.filename,
+        "chunks_ingested": len(chunks)
+    }
+
+
+# -------------------------
+# Ask Endpoint
+# -------------------------
 
 @app.post("/ask")
 def ask(question: str):
@@ -34,28 +88,26 @@ def ask(question: str):
 
     if not top_chunks:
         return {
-            "question": question, 
-            "answer": "I don't know based on the provided context", 
-            "evidence": [], 
+            "question": question,
+            "answer": "I don't know based on the provided context",
+            "evidence": [],
             "confidence": 0.0
         }
 
-    # Confidence Score Logic
     best_score = float(top_chunks[0][0])
-    CONFIDENCE_THRESHOLD = 0.35  # Adjust based on testing
+    CONFIDENCE_THRESHOLD = 0.35
 
     if best_score < CONFIDENCE_THRESHOLD:
-         return {
-            "question": question, 
-            "answer": "I don't know based on the provided context", 
-            "evidence": [], 
+        return {
+            "question": question,
+            "answer": "I don't know based on the provided context",
+            "evidence": [],
             "confidence": best_score
         }
 
     context_str = build_context_string(top_chunks)
     answer = call_llm(context_str, question)
 
-    # Filtering Logic: If LLM says "I don't know", remove evidence
     evidence_list = []
     if "I don't know" not in answer:
         evidence_list = [
@@ -69,6 +121,11 @@ def ask(question: str):
         "evidence": evidence_list,
         "confidence": best_score
     }
+
+
+# -------------------------
+# Reset Database
+# -------------------------
 
 @app.post("/reset")
 def reset_db():
