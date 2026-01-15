@@ -7,4 +7,3 @@ requests
 streamlit
 python-multipart
 huggingface-hub
-pypdf
