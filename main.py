@@ -1,5 +1,7 @@
 from fastapi import FastAPI, UploadFile, File
 import json
+import pypdf
+import io
 
 from db import conn, cursor
 from embeddings import semantic_chunking, embedding_model
@@ -14,7 +16,13 @@ def health():
 
 @app.post("/ingest")
 async def ingest(file: UploadFile = File(...)):
-    text = (await file.read()).decode("utf-8")
+    if file.filename.endswith(".pdf"):
+        pdf_reader = pypdf.PdfReader(io.BytesIO(await file.read()))
+        text = ""
+        for page in pdf_reader.pages:
+            text += page.extract_text() + "\n"
+    else:
+        text = (await file.read()).decode("utf-8")
 
     chunks = semantic_chunking(text)
     embeddings = embedding_model.encode(chunks)
