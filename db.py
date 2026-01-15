@@ -11,25 +11,14 @@ conn = mysql.connector.connect(
 
 cursor = conn.cursor()
 
-# Create table
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS chunks (
     id INT AUTO_INCREMENT PRIMARY KEY,
     document VARCHAR(255),
     chunk_id INT,
     text LONGTEXT,
-    embedding LONGTEXT,
-    content_hash CHAR(64)
+    embedding LONGTEXT
 )
 """)
-
-# Create index (run once)
-try:
-    cursor.execute(
-        "CREATE INDEX idx_content_hash ON chunks (content_hash)"
-    )
-except mysql.connector.Error:
-    # Index already exists → ignore safely
-    pass
 
 conn.commit()
