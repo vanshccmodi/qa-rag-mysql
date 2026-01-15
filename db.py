@@ -11,6 +11,7 @@ conn = mysql.connector.connect(
 
 cursor = conn.cursor()
 
+# Create table
 cursor.execute("""
 CREATE TABLE IF NOT EXISTS chunks (
     id INT AUTO_INCREMENT PRIMARY KEY,
@@ -22,10 +23,13 @@ CREATE TABLE IF NOT EXISTS chunks (
 )
 """)
 
-# 🔍 Index for fast content reuse lookup
-cursor.execute("""
-CREATE INDEX IF NOT EXISTS idx_content_hash
-ON chunks (content_hash)
-""")
+# Create index (run once)
+try:
+    cursor.execute(
+        "CREATE INDEX idx_content_hash ON chunks (content_hash)"
+    )
+except mysql.connector.Error:
+    # Index already exists → ignore safely
+    pass
 
 conn.commit()
