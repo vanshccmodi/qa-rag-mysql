@@ -14,7 +14,19 @@ if st.sidebar.button("Reset Knowledge Base 🗑️"):
         else:
             st.sidebar.error("Failed to clear DB")
     except Exception as e:
+    except Exception as e:
         st.sidebar.error(f"Error: {e}")
+
+if st.sidebar.checkbox("👁️ View Database Content"):
+    st.subheader("Knowledge Base Preview")
+    try:
+        r = requests.get(f"{API}/view")
+        if r.status_code == 200:
+            st.dataframe(r.json())
+        else:
+            st.warning("Could not fetch data.")
+    except Exception as e:
+        st.error(f"Connection Error: {e}")
 
 st.write("Ask a question based on uploaded documents")
 
