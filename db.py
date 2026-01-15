@@ -17,8 +17,15 @@ CREATE TABLE IF NOT EXISTS chunks (
     document VARCHAR(255),
     chunk_id INT,
     text LONGTEXT,
-    embedding LONGTEXT
+    embedding LONGTEXT,
+    content_hash CHAR(64)
 )
+""")
+
+# 🔍 Index for fast content reuse lookup
+cursor.execute("""
+CREATE INDEX IF NOT EXISTS idx_content_hash
+ON chunks (content_hash)
 """)
 
 conn.commit()
