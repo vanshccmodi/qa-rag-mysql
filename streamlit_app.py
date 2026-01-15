@@ -14,7 +14,6 @@ if st.sidebar.button("Reset Knowledge Base 🗑️"):
         else:
             st.sidebar.error("Failed to clear DB")
     except Exception as e:
-    except Exception as e:
         st.sidebar.error(f"Error: {e}")
 
 if st.sidebar.checkbox("👁️ View Database Content"):
