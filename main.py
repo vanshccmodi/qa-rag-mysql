@@ -75,3 +75,9 @@ def reset_db():
     cursor.execute("TRUNCATE TABLE chunks")
     conn.commit()
     return {"status": "Database cleared"}
+
+@app.get("/view")
+def view_db(limit: int = 50):
+    cursor.execute(f"SELECT id, document, chunk_id, left(text, 200) as text FROM chunks ORDER BY id DESC LIMIT {limit}")
+    rows = cursor.fetchall()
+    return [{"id": r[0], "document": r[1], "chunk_id": r[2], "text_snippet": r[3]} for r in rows]
