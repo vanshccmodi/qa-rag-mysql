@@ -9,6 +9,8 @@ pinned: false
 
 # 📘 RAG Question Answering System
 
+[![Hugging Face Spaces](https://img.shields.io/badge/%F0%9F%A4%97%20Hugging%20Face-Spaces-blue)](https://huggingface.co/spaces/Vanshcc/qa-rag-mysql)
+
 A **Retrieval-Augmented Generation (RAG)** based Question Answering system built using **FastAPI**, **Hugging Face embeddings**, **MySQL**, and a **free GenAI LLM API**.  
 The system answers questions **strictly based on provided documents**, includes **evidence and confidence**, and prevents hallucination.
 
